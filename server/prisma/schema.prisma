@@ -1,0 +1,103 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CHEF
+  RESIDENT
+  RIDER
+}
+
+enum DishStatus {
+  ACTIVE
+  SOLD_OUT
+}
+
+enum OrderStatus {
+  PLACED
+  ASSIGNED
+  ACCEPTED
+  PICKED_UP
+  DELIVERED
+  UNASSIGNED
+}
+
+model Society {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  users     User[]
+  dishes    Dish[]
+  orders    Order[]
+}
+
+model User {
+  id             Int      @id @default(autoincrement())
+  name           String
+  email          String   @unique
+  passwordHash   String
+  role           Role
+  societyId      Int
+  society        Society  @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  lat            Float
+  lng            Float
+  isAvailable    Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  chefDishes     Dish[]   @relation("ChefDishes")
+  chefOrders     Order[]  @relation("ChefOrders")
+  residentOrders Order[]  @relation("ResidentOrders")
+  riderOrders    Order[]  @relation("RiderOrders")
+
+  @@index([societyId, role])
+}
+
+model Dish {
+  id                Int        @id @default(autoincrement())
+  chefId            Int
+  chef              User       @relation("ChefDishes", fields: [chefId], references: [id], onDelete: Cascade)
+  societyId         Int
+  society           Society    @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  name              String
+  price             Int
+  quantity          Int
+  imageUrl          String?
+  isVeg             Boolean?
+  tags              String[]   @default([])
+  estimatedCalories Int
+  healthScore       Int
+  status            DishStatus @default(ACTIVE)
+  createdAt         DateTime   @default(now())
+  orders            Order[]
+
+  @@index([societyId, status, createdAt])
+  @@index([chefId, status])
+}
+
+model Order {
+  id          Int         @id @default(autoincrement())
+  dishId      Int
+  dish        Dish        @relation(fields: [dishId], references: [id], onDelete: Restrict)
+  chefId      Int
+  chef        User        @relation("ChefOrders", fields: [chefId], references: [id], onDelete: Restrict)
+  residentId  Int
+  resident    User        @relation("ResidentOrders", fields: [residentId], references: [id], onDelete: Restrict)
+  riderId     Int?
+  rider       User?       @relation("RiderOrders", fields: [riderId], references: [id], onDelete: SetNull)
+  societyId   Int
+  society     Society     @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  quantity    Int         @default(1)
+  totalPrice  Int
+  status      OrderStatus
+  createdAt   DateTime    @default(now())
+  pickedUpAt  DateTime?
+  deliveredAt DateTime?
+
+  @@index([residentId, createdAt])
+  @@index([riderId, status])
+  @@index([societyId, status, createdAt])
+}
