@@ -1,192 +1,165 @@
-# Society HomeChef
+# ProductPulse Analytics
 
-Society HomeChef is a working MVP for hyperlocal home-chef ordering inside gated societies. It supports three roles:
+ProductPulse is a full-stack product analytics and churn prediction platform built for a serious portfolio or resume project. It tracks product behavior, monitors KPIs, analyzes funnels and cohorts, evaluates A/B tests, and scores churn risk with a Python ML pipeline.
 
-- `HomeChef`: publishes dishes with local image upload and heuristic nutrition scoring
-- `Resident`: browses same-society dishes, filters the feed, and places orders
-- `Rider`: toggles availability and progresses assigned jobs through delivery
+## Stack
 
-## Tech Stack
-
-- Frontend: React + Vite
-- Backend: Node.js + Express
-- Database: PostgreSQL
-- ORM: Prisma
-- Auth: JWT + bcryptjs
-- Styling: plain CSS
-- Uploads: local filesystem uploads in `server/uploads`
-- AI nutrition estimation: rules-based heuristic engine
+- Frontend: React, Vite, Tailwind CSS, Recharts, lucide-react
+- Backend: Node.js, Express, Prisma, PostgreSQL
+- Analytics and ML: Python, pandas, numpy, scikit-learn, joblib
+- Auth: JWT with Admin, Analyst, and Viewer roles
+- Setup: local PostgreSQL and Python virtual environment, no Docker
 
 ## Project Structure
 
 ```text
 .
-|-- client/
-|-- server/
-|-- ARCHITECTURE.md
-|-- AI_INTEGRATION.md
-|-- README.md
-|-- docker-compose.yml
-`-- package.json
+|-- client/                  React dashboard
+|-- server/                  Express API and Prisma schema
+|-- ml/                      Python churn training pipeline and reports
+|-- sql/                     SQL schema entrypoint
+|-- docs/                    API docs, architecture notes, mock layouts
+|-- requirements.txt         Python dependencies
+`-- package.json             Workspace scripts
 ```
 
-## Prerequisites
+## Architecture
+
+```mermaid
+flowchart LR
+  A["React dashboard"] --> B["Express API"]
+  B --> C["PostgreSQL"]
+  D["Event ingestion"] --> B
+  C --> E["Analytics services"]
+  C --> F["Python ML training"]
+  F --> G["joblib churn model"]
+  E --> A
+  G --> B
+```
+
+## Features
+
+- Event-driven tracking for signups, logins, clicks, purchases, feature usage, session duration, failed logins, and support interactions.
+- KPI dashboard with DAU, WAU, MAU, retention, churn, average session time, conversion, revenue, ARPU, and top features.
+- Conversion funnel from landing page to subscription.
+- Signup cohort retention heatmap.
+- A/B testing analysis with conversion, retention, engagement, lift, z-score, and p-value.
+- Churn prediction pipeline with Logistic Regression baseline and Random Forest classifier.
+- High-risk users table with churn scores and contributing factors.
+- CSV export for KPI summaries.
+
+## Local Setup
+
+Prerequisites:
 
 - Node.js 20+
 - npm 10+
-- PostgreSQL 16+ locally, or Docker Desktop if you want to use `docker-compose.yml`
+- Python 3.11+
+- PostgreSQL 16+ running locally
 
-## Environment Variables
+Create a local database:
 
-Copy these files before running:
+```powershell
+createdb productpulse_analytics
+```
+
+Copy environment files:
 
 ```powershell
 Copy-Item server/.env.example server/.env
 Copy-Item client/.env.example client/.env
 ```
 
-`server/.env`
+Update `server/.env` if your PostgreSQL username or password differs:
 
 ```env
 PORT=4000
 CLIENT_URL=http://localhost:5173
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/society_homechef?schema=public
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/productpulse_analytics?schema=public
 JWT_SECRET=replace-with-a-long-random-string
-UPLOAD_DIR=uploads
+ML_MODEL_PATH=../ml/models/churn_model.joblib
 ```
 
-`client/.env`
-
-```env
-VITE_API_URL=http://localhost:4000
-```
-
-## Setup
-
-1. Install dependencies:
-
-   ```powershell
-   npm install
-   ```
-
-2. Start PostgreSQL.
-
-   Local PostgreSQL:
-
-   - Create a database named `society_homechef`
-   - Update `DATABASE_URL` if your credentials differ
-
-   Or with Docker:
-
-   ```powershell
-   docker compose up -d postgres
-   ```
-
-3. Run Prisma migration:
-
-   ```powershell
-   npm run migrate
-   ```
-
-4. Seed demo data:
-
-   ```powershell
-   npm run seed
-   ```
-
-5. Start the full stack:
-
-   ```powershell
-   npm run dev
-   ```
-
-6. Open the app:
-
-   - Client: [http://localhost:5173](http://localhost:5173)
-   - Server health: [http://localhost:4000/api/health](http://localhost:4000/api/health)
-
-## Key Commands
+Install JavaScript dependencies:
 
 ```powershell
 npm install
+```
+
+Create tables and seed demo data:
+
+```powershell
 npm run migrate
 npm run seed
-npm run dev
-npm run build
 ```
+
+Start the full stack:
+
+```powershell
+npm run dev
+```
+
+Open:
+
+- Frontend: [http://localhost:5173](http://localhost:5173)
+- API health: [http://localhost:4000/api/health](http://localhost:4000/api/health)
 
 ## Demo Credentials
 
-All seeded users use password: `password123`
+All demo users use password `password123`.
 
-### Palm Heights
+- Admin: `admin@productpulse.demo`
+- Analyst: `analyst@productpulse.demo`
+- Viewer: `viewer@productpulse.demo`
 
-- Chef: `chef1@societyhomechef.demo`
-- Resident: `resident1@societyhomechef.demo`
-- Rider: `rider1@societyhomechef.demo`
-- Rider: `rider2@societyhomechef.demo`
+## ML Workflow
 
-### Lake View Residency
+Create and activate a Python virtual environment:
 
-- Chef: `chef2@societyhomechef.demo`
-- Resident: `resident2@societyhomechef.demo`
-- Rider: `rider3@societyhomechef.demo`
+```powershell
+python -m venv .venv
+.\\.venv\\Scripts\\Activate.ps1
+pip install -r requirements.txt
+```
 
-## Seed Data Included
+Train the churn model after seeding Postgres:
 
-- 2 societies
-- 2 chefs
-- 2 residents
-- 3 riders
-- 6 dishes
-- 2 sample orders
+```powershell
+python ml/src/train_churn_model.py
+```
 
-## Core Flow Walkthrough
+Outputs:
 
-### Chef
+- `ml/models/churn_model.joblib`
+- `ml/reports/model_metrics.json`
+- `ml/reports/ML_WORKFLOW.md`
 
-1. Login as a chef
-2. Publish a dish with image, quantity, veg flag, and optional hint tags
-3. The backend auto-generates calories, health score, and tags
-4. View your active listings and mark any listing sold out
+## Key API Endpoints
 
-### Resident
+- `POST /api/auth/login`
+- `GET /api/auth/me`
+- `POST /api/events/ingest`
+- `GET /api/analytics/kpis`
+- `GET /api/analytics/timeseries`
+- `GET /api/analytics/funnel`
+- `GET /api/analytics/cohorts`
+- `GET /api/analytics/experiments`
+- `GET /api/analytics/churn`
+- `POST /api/analytics/churn/predict`
+- `GET /api/export/kpis.csv`
 
-1. Login as a resident
-2. Browse the feed filtered to the resident's society only
-3. Apply `Veg`, `High Protein`, and `Low Calorie` filters
-4. Place an order from a dish card
-5. Check `/resident/orders` to track assignment and delivery status
+Full API notes live in [docs/API.md](docs/API.md).
 
-### Rider
+## Resume Positioning
 
-1. Login as a rider
-2. Toggle availability on
-3. View auto-assigned jobs
-4. Move orders through `Assigned -> Accepted -> Picked Up -> Delivered`
+- Developed an end-to-end analytics platform for product performance tracking and user behavior analysis across 52,000+ seeded events.
+- Implemented Logistic Regression and Random Forest churn models with engineered recency, frequency, tenure, adoption, friction, and monetization features.
+- Designed interactive dashboards for KPIs, conversion funnels, cohort retention, A/B testing, model evaluation, and churn-risk operations.
+- Built role-based analytics APIs with event ingestion, CSV export, and stakeholder-ready business summaries.
 
-## Rider Matching Logic
+## Engineering Notes
 
-When a resident places an order, the backend:
-
-1. Verifies the dish is active and in the same society
-2. Finds riders in the same society with `isAvailable = true`
-3. Excludes riders already holding active delivery jobs
-4. Computes rider-to-chef distance with the Haversine formula
-5. Assigns the nearest rider within 2 km
-6. Marks the order `UNASSIGNED` if nobody qualifies
-7. Decrements dish quantity and auto-marks it `SOLD_OUT` at zero
-
-## Assumptions
-
-- Residents order one unit per checkout in this MVP
-- Rider matching is based on rider distance to the chef pickup point
-- Society membership is chosen from pre-created societies rather than free-text creation
-- Nutrition scoring is explainable and heuristic, not nutritionally precise
-
-## Limitations
-
-- No payments, notifications, or real maps/GPS
-- No order reassignment workflow for unassigned jobs
-- Uploads are stored locally and are not production-hardened
-- Inventory updates are transactional but not optimized for high concurrency
+- Prisma schema and SQL migration are in `server/prisma`.
+- Synthetic data is deterministic and realistic enough for repeatable demos.
+- Unit tests cover significance testing and churn scoring logic.
+- No Docker files are required or included.
