@@ -4,7 +4,10 @@ async function parseResponse(response) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.message ?? "Request failed");
+    const error = new Error(data.message ?? "Request failed");
+    error.status = response.status;
+    error.data = data;
+    throw error;
   }
 
   return data;
@@ -13,7 +16,7 @@ async function parseResponse(response) {
 export async function apiRequest(path, options = {}, token) {
   const headers = new Headers(options.headers ?? {});
 
-  if (!(options.body instanceof FormData)) {
+  if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -29,16 +32,13 @@ export async function apiRequest(path, options = {}, token) {
   return parseResponse(response);
 }
 
-export function getImageUrl(path) {
-  if (!path) {
-    return `${API_URL}/uploads/placeholder-meal.svg`;
-  }
-
-  if (path.startsWith("http")) {
-    return path;
-  }
-
-  return `${API_URL}${path}`;
+export function withQuery(path, params) {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value && value !== "All") search.set(key, value);
+  });
+  const query = search.toString();
+  return query ? `${path}?${query}` : path;
 }
 
 export { API_URL };

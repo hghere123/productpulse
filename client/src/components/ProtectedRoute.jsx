@@ -6,22 +6,22 @@ export default function ProtectedRoute({ allow, children }) {
   const location = useLocation();
 
   if (loading) {
-    return <div className="centered-page">Loading your kitchen dashboard...</div>;
+    return <div className="grid min-h-screen place-items-center text-sm font-semibold text-moss">Loading analytics workspace...</div>;
   }
 
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 
-  if (allow && user.role !== allow) {
-    return <Navigate to={roleHomeMap[user.role]} replace />;
+  if (allow && !allow.includes(user.role)) {
+    return <Navigate to="/dashboard" replace />;
   }
 
   return children;
 }
 
 export const roleHomeMap = {
-  CHEF: "/chef/dashboard",
-  RESIDENT: "/resident/feed",
-  RIDER: "/rider/dashboard"
+  ADMIN: "/dashboard",
+  ANALYST: "/dashboard",
+  VIEWER: "/dashboard"
 };

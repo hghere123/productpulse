@@ -21,6 +21,6 @@ export const env = {
   clientUrl: process.env.CLIENT_URL ?? "http://localhost:5173",
   databaseUrl: process.env.DATABASE_URL,
   jwtSecret: process.env.JWT_SECRET,
-  uploadDir: process.env.UPLOAD_DIR ?? "uploads",
+  mlModelPath: process.env.ML_MODEL_PATH ?? "../ml/models/churn_model.joblib",
   serverRoot: path.resolve(__dirname, "../..")
 };

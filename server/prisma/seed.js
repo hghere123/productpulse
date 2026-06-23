@@ -1,251 +1,354 @@
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import bcrypt from "bcryptjs";
-import { PrismaClient, Role, DishStatus, OrderStatus } from "@prisma/client";
-import { estimateNutrition } from "../src/services/nutritionService.js";
+import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
-function ensureSvg(filePath, title, subtitle, colors) {
-  if (fs.existsSync(filePath)) {
-    return;
+const DAY = 24 * 60 * 60 * 1000;
+const now = new Date();
+now.setUTCHours(12, 0, 0, 0);
+
+const segments = ["SMB", "Mid-Market", "Enterprise", "Startup"];
+const geographies = ["North America", "Europe", "India", "Southeast Asia", "LATAM"];
+const devices = ["Desktop", "Mobile", "Tablet"];
+const channels = ["Organic", "Paid Search", "Referral", "Partner", "Social"];
+const plans = ["Free", "Starter", "Growth", "Enterprise"];
+const features = ["Dashboard", "Reports", "Integrations", "Alerts", "Forecasting", "Collaboration", "Billing"];
+const supportCategories = ["Billing", "Login", "Data Sync", "Permissions", "Performance"];
+
+let seed = 42;
+function random() {
+  seed = (seed * 1664525 + 1013904223) % 4294967296;
+  return seed / 4294967296;
+}
+
+function pick(items) {
+  return items[Math.floor(random() * items.length)];
+}
+
+function daysAgo(days) {
+  return new Date(now.getTime() - days * DAY);
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function chunk(items, size = 1000) {
+  const chunks = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
   }
+  return chunks;
+}
 
-  const svg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg width="640" height="420" viewBox="0 0 640 420" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="640" height="420" rx="32" fill="${colors[0]}"/>
-  <circle cx="520" cy="110" r="90" fill="${colors[1]}" fill-opacity="0.22"/>
-  <circle cx="120" cy="340" r="110" fill="${colors[1]}" fill-opacity="0.15"/>
-  <rect x="52" y="54" width="536" height="312" rx="28" fill="white" fill-opacity="0.14" stroke="white" stroke-opacity="0.18"/>
-  <text x="64" y="190" fill="white" font-size="42" font-family="Arial, Helvetica, sans-serif" font-weight="700">${title}</text>
-  <text x="64" y="235" fill="white" font-size="22" font-family="Arial, Helvetica, sans-serif" opacity="0.9">${subtitle}</text>
-</svg>`;
+async function createMany(model, rows, size = 1000) {
+  for (const batch of chunk(rows, size)) {
+    await model.createMany({ data: batch });
+  }
+}
 
-  fs.writeFileSync(filePath, svg, "utf8");
+function riskBand(score) {
+  if (score >= 0.7) return "HIGH";
+  if (score >= 0.4) return "MEDIUM";
+  return "LOW";
+}
+
+function riskFactors({ inactivityDays, supportTickets, failedLogins, featureAdoption, purchaseCount }) {
+  const factors = [];
+  if (inactivityDays > 21) factors.push({ factor: "Inactivity window", impact: "high", value: `${inactivityDays} days` });
+  if (supportTickets >= 3) factors.push({ factor: "Support friction", impact: "medium", value: supportTickets });
+  if (failedLogins >= 2) factors.push({ factor: "Failed login attempts", impact: "medium", value: failedLogins });
+  if (featureAdoption <= 2) factors.push({ factor: "Low feature adoption", impact: "high", value: `${featureAdoption} features` });
+  if (purchaseCount === 0) factors.push({ factor: "No purchase history", impact: "medium", value: "free user" });
+  return factors.slice(0, 4);
 }
 
 async function main() {
-  const uploadsDir = path.resolve(__dirname, "../uploads");
-  fs.mkdirSync(uploadsDir, { recursive: true });
+  await prisma.$executeRawUnsafe(`
+    TRUNCATE TABLE
+      "ModelMetric",
+      "ChurnRiskScore",
+      "ExperimentAssignment",
+      "Experiment",
+      "SupportInteraction",
+      "FeatureUsage",
+      "Purchase",
+      "Event",
+      "Session",
+      "ProductUser",
+      "User"
+    RESTART IDENTITY CASCADE;
+  `);
 
-  ensureSvg(path.join(uploadsDir, "placeholder-meal.svg"), "Society HomeChef", "Freshly cooked for your society", ["#1f5f4a", "#ffd27f"]);
-  ensureSvg(path.join(uploadsDir, "dish-paneer.svg"), "Paneer Power Bowl", "High-protein vegetarian lunch", ["#226f54", "#ffcc80"]);
-  ensureSvg(path.join(uploadsDir, "dish-paratha.svg"), "Aloo Paratha", "Comfort breakfast special", ["#8d5fd3", "#ffd166"]);
-  ensureSvg(path.join(uploadsDir, "dish-salad.svg"), "Sprout Salad Box", "Fresh and light dinner", ["#2a9d8f", "#f4a261"]);
-  ensureSvg(path.join(uploadsDir, "dish-chicken.svg"), "Grilled Chicken Rice", "Protein-focused meal prep", ["#bc4749", "#f2e8cf"]);
-  ensureSvg(path.join(uploadsDir, "dish-biryani.svg"), "Chicken Biryani", "Weekend special handi", ["#c1121f", "#ffb703"]);
-  ensureSvg(path.join(uploadsDir, "dish-soup.svg"), "Veg Soup Combo", "Light evening comfort", ["#457b9d", "#f1faee"]);
-
-  await prisma.order.deleteMany();
-  await prisma.dish.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.society.deleteMany();
-
-  const palmHeights = await prisma.society.create({ data: { name: "Palm Heights" } });
-  const lakeView = await prisma.society.create({ data: { name: "Lake View Residency" } });
-  const passwordHash = await bcrypt.hash("password123", 10);
-
-  const chef1 = await prisma.user.create({
-    data: {
-      name: "Asha Kapoor",
-      email: "chef1@societyhomechef.demo",
-      passwordHash,
-      role: Role.CHEF,
-      societyId: palmHeights.id,
-      lat: 12.9351,
-      lng: 77.6245,
-      isAvailable: false
-    }
+  const passwordHash = await bcrypt.hash("password123", 12);
+  await prisma.user.createMany({
+    data: [
+      { name: "Avery Admin", email: "admin@productpulse.demo", passwordHash, role: "ADMIN" },
+      { name: "Mina Analyst", email: "analyst@productpulse.demo", passwordHash, role: "ANALYST" },
+      { name: "Victor Viewer", email: "viewer@productpulse.demo", passwordHash, role: "VIEWER" }
+    ]
   });
 
-  const chef2 = await prisma.user.create({
-    data: {
-      name: "Rohit Menon",
-      email: "chef2@societyhomechef.demo",
-      passwordHash,
-      role: Role.CHEF,
-      societyId: lakeView.id,
-      lat: 12.9102,
-      lng: 77.6453,
-      isAvailable: false
-    }
-  });
+  const users = [];
+  const sessions = [];
+  const events = [];
+  const purchases = [];
+  const featureUsageRows = [];
+  const supportRows = [];
+  const riskScores = [];
+  const userStats = new Map();
 
-  const resident1 = await prisma.user.create({
-    data: {
-      name: "Neha Sharma",
-      email: "resident1@societyhomechef.demo",
-      passwordHash,
-      role: Role.RESIDENT,
-      societyId: palmHeights.id,
-      lat: 12.9359,
-      lng: 77.6254,
-      isAvailable: false
-    }
-  });
+  const userCount = 1500;
+  let sessionId = 1;
 
-  const resident2 = await prisma.user.create({
-    data: {
-      name: "Arjun Das",
-      email: "resident2@societyhomechef.demo",
-      passwordHash,
-      role: Role.RESIDENT,
-      societyId: lakeView.id,
-      lat: 12.9111,
-      lng: 77.6446,
-      isAvailable: false
-    }
-  });
+  for (let id = 1; id <= userCount; id += 1) {
+    const signupDaysAgo = Math.floor(15 + random() * 345);
+    const signupAt = daysAgo(signupDaysAgo);
+    const segment = pick(segments);
+    const geography = pick(geographies);
+    const device = pick(devices);
+    const acquisitionChannel = pick(channels);
+    const plan = pick(plans);
+    const baseEngagement = random();
+    const inactivityDays = Math.floor((1 - baseEngagement) * 45 + random() * 10);
+    const lastSeenAt = daysAgo(inactivityDays);
+    const supportTicketCount = Math.floor(random() * (baseEngagement < 0.35 ? 6 : 3));
+    const failedLogins = Math.floor(random() * (baseEngagement < 0.35 ? 5 : 2));
+    const featureAdoption = clamp(Math.ceil(baseEngagement * features.length + random() * 2), 1, features.length);
+    const purchaseCount = plan === "Free" ? (random() > 0.92 ? 1 : 0) : Math.max(1, Math.floor(random() * 4));
+    const churnProbability = clamp(
+      0.08 + inactivityDays / 65 + supportTicketCount * 0.055 + failedLogins * 0.04 - featureAdoption * 0.045 - purchaseCount * 0.035,
+      0.02,
+      0.94
+    );
+    const churnLabel = churnProbability > 0.57 || (inactivityDays > 30 && random() > 0.25);
+    const churnedAt = churnLabel ? daysAgo(clamp(inactivityDays - Math.floor(random() * 8), 1, 45)) : null;
+    const lifetimeValue = Number((purchaseCount * (plan === "Enterprise" ? 499 : plan === "Growth" ? 149 : plan === "Starter" ? 49 : 19) * (0.7 + random())).toFixed(2));
 
-  const rider1 = await prisma.user.create({
-    data: {
-      name: "Sanjay Rider",
-      email: "rider1@societyhomechef.demo",
-      passwordHash,
-      role: Role.RIDER,
-      societyId: palmHeights.id,
-      lat: 12.9344,
-      lng: 77.6235,
-      isAvailable: true
-    }
-  });
-
-  await prisma.user.create({
-    data: {
-      name: "Mira Rider",
-      email: "rider2@societyhomechef.demo",
-      passwordHash,
-      role: Role.RIDER,
-      societyId: palmHeights.id,
-      lat: 12.948,
-      lng: 77.646,
-      isAvailable: false
-    }
-  });
-
-  const rider3 = await prisma.user.create({
-    data: {
-      name: "Kabir Rider",
-      email: "rider3@societyhomechef.demo",
-      passwordHash,
-      role: Role.RIDER,
-      societyId: lakeView.id,
-      lat: 12.9109,
-      lng: 77.646,
-      isAvailable: true
-    }
-  });
-
-  const dishes = [
-    {
-      chefId: chef1.id,
-      societyId: chef1.societyId,
-      name: "Paneer Power Bowl",
-      price: 220,
-      quantity: 4,
-      isVeg: true,
-      imageUrl: "/uploads/dish-paneer.svg"
-    },
-    {
-      chefId: chef1.id,
-      societyId: chef1.societyId,
-      name: "Aloo Paratha with Curd",
-      price: 140,
-      quantity: 6,
-      isVeg: true,
-      imageUrl: "/uploads/dish-paratha.svg"
-    },
-    {
-      chefId: chef1.id,
-      societyId: chef1.societyId,
-      name: "Sprout Salad Box",
-      price: 160,
-      quantity: 3,
-      isVeg: true,
-      imageUrl: "/uploads/dish-salad.svg"
-    },
-    {
-      chefId: chef2.id,
-      societyId: chef2.societyId,
-      name: "Grilled Chicken Rice Bowl",
-      price: 260,
-      quantity: 5,
-      isVeg: false,
-      imageUrl: "/uploads/dish-chicken.svg"
-    },
-    {
-      chefId: chef2.id,
-      societyId: chef2.societyId,
-      name: "Chicken Biryani Handi",
-      price: 280,
-      quantity: 2,
-      isVeg: false,
-      imageUrl: "/uploads/dish-biryani.svg"
-    },
-    {
-      chefId: chef2.id,
-      societyId: chef2.societyId,
-      name: "Veg Soup Combo",
-      price: 150,
-      quantity: 4,
-      isVeg: true,
-      imageUrl: "/uploads/dish-soup.svg"
-    }
-  ];
-
-  const createdDishes = [];
-
-  for (const dish of dishes) {
-    const nutrition = estimateNutrition({
-      dishName: dish.name,
-      isVeg: dish.isVeg
+    users.push({
+      externalId: `usr_${String(id).padStart(5, "0")}`,
+      name: `Customer ${id}`,
+      email: `customer${id}@productpulse.demo`,
+      segment,
+      geography,
+      device,
+      acquisitionChannel,
+      plan,
+      signupAt,
+      lastSeenAt,
+      churnedAt,
+      churnLabel,
+      lifetimeValue
     });
 
-    createdDishes.push(
-      await prisma.dish.create({
-        data: {
-          ...dish,
-          tags: nutrition.tags,
-          estimatedCalories: nutrition.estimatedCalories,
-          healthScore: nutrition.healthScore,
-          status: DishStatus.ACTIVE
-        }
-      })
-    );
+    userStats.set(id, { inactivityDays, supportTicketCount, failedLogins, featureAdoption, purchaseCount, churnProbability });
+
+    const userSessionCount = Math.floor(12 + baseEngagement * 24 + random() * 18);
+    for (let s = 0; s < userSessionCount; s += 1) {
+      const dayOffset = Math.floor(random() * Math.max(8, signupDaysAgo - inactivityDays));
+      const startedAt = new Date(signupAt.getTime() + dayOffset * DAY + Math.floor(random() * DAY));
+      const durationSeconds = Math.floor(120 + baseEngagement * 1100 + random() * 900);
+      const endedAt = new Date(startedAt.getTime() + durationSeconds * 1000);
+
+      sessions.push({
+        productUserId: id,
+        startedAt,
+        endedAt,
+        durationSeconds,
+        device,
+        geography
+      });
+
+      const currentSessionId = sessionId;
+      sessionId += 1;
+      const pathEvents = ["LANDING_VIEW", "LOGIN"];
+      if (s === 0) pathEvents.push("SIGNUP", "ONBOARDING_COMPLETE");
+      const usageEvents = Math.floor(2 + random() * 5 + baseEngagement * 3);
+      for (const eventType of pathEvents) {
+        events.push({
+          productUserId: id,
+          sessionId: currentSessionId,
+          eventType,
+          occurredAt: startedAt,
+          device,
+          geography,
+          acquisitionChannel,
+          metadata: { source: "seed" }
+        });
+      }
+      for (let e = 0; e < usageEvents; e += 1) {
+        const featureName = features[Math.floor(random() * featureAdoption)];
+        events.push({
+          productUserId: id,
+          sessionId: currentSessionId,
+          eventType: random() > 0.18 ? "FEATURE_USE" : "CLICK",
+          featureName,
+          occurredAt: new Date(startedAt.getTime() + Math.floor(random() * durationSeconds * 1000)),
+          device,
+          geography,
+          acquisitionChannel,
+          metadata: { interactionDepth: Math.round(baseEngagement * 100) }
+        });
+      }
+    }
+
+    for (let p = 0; p < purchaseCount; p += 1) {
+      const purchasedAt = new Date(signupAt.getTime() + Math.floor(random() * Math.max(3, signupDaysAgo - inactivityDays)) * DAY);
+      const amount = plan === "Enterprise" ? 499 : plan === "Growth" ? 149 : plan === "Starter" ? 49 : 19;
+      purchases.push({
+        productUserId: id,
+        amount,
+        plan,
+        status: churnLabel && p === purchaseCount - 1 ? "CANCELLED" : "ACTIVE",
+        purchasedAt,
+        cancelledAt: churnLabel && p === purchaseCount - 1 ? churnedAt : null
+      });
+      events.push({
+        productUserId: id,
+        sessionId: null,
+        eventType: p === 0 ? "SUBSCRIPTION_STARTED" : "PURCHASE",
+        occurredAt: purchasedAt,
+        revenue: amount,
+        device,
+        geography,
+        acquisitionChannel,
+        metadata: { plan }
+      });
+    }
+
+    for (let f = 0; f < featureAdoption; f += 1) {
+      featureUsageRows.push({
+        productUserId: id,
+        featureName: features[f],
+        usageCount: Math.floor(2 + random() * 80 * baseEngagement),
+        lastUsedAt: daysAgo(Math.floor(random() * Math.max(1, inactivityDays + 1)))
+      });
+    }
+
+    for (let t = 0; t < supportTicketCount; t += 1) {
+      const createdAt = daysAgo(Math.floor(random() * signupDaysAgo));
+      supportRows.push({
+        productUserId: id,
+        category: pick(supportCategories),
+        priority: random() > 0.78 ? "High" : random() > 0.45 ? "Medium" : "Low",
+        sentiment: baseEngagement < 0.35 ? "Negative" : random() > 0.7 ? "Neutral" : "Positive",
+        resolved: random() > 0.12,
+        createdAt
+      });
+      events.push({
+        productUserId: id,
+        sessionId: null,
+        eventType: "SUPPORT_TICKET",
+        occurredAt: createdAt,
+        device,
+        geography,
+        acquisitionChannel,
+        metadata: { category: supportCategories[t % supportCategories.length] }
+      });
+    }
+
+    for (let l = 0; l < failedLogins; l += 1) {
+      events.push({
+        productUserId: id,
+        sessionId: null,
+        eventType: "FAILED_LOGIN",
+        occurredAt: daysAgo(Math.floor(random() * signupDaysAgo)),
+        device,
+        geography,
+        acquisitionChannel,
+        metadata: { reason: "invalid_password" }
+      });
+    }
+
+    const score = clamp(churnProbability + (random() - 0.5) * 0.08, 0.01, 0.99);
+    riskScores.push({
+      productUserId: id,
+      score,
+      band: riskBand(score),
+      topFactors: riskFactors({ inactivityDays, supportTickets: supportTicketCount, failedLogins, featureAdoption, purchaseCount }),
+      modelVersion: "rf-synthetic-v1"
+    });
   }
 
-  await prisma.order.create({
+  while (events.length < 52000) {
+    const productUserId = Math.floor(random() * userCount) + 1;
+    const user = users[productUserId - 1];
+    events.push({
+      productUserId,
+      sessionId: null,
+      eventType: random() > 0.7 ? "CLICK" : "FEATURE_USE",
+      featureName: pick(features),
+      occurredAt: daysAgo(Math.floor(random() * 120)),
+      device: user.device,
+      geography: user.geography,
+      acquisitionChannel: user.acquisitionChannel,
+      metadata: { source: "backfill" }
+    });
+  }
+
+  await createMany(prisma.productUser, users, 1000);
+  await createMany(prisma.session, sessions, 1000);
+  await createMany(prisma.event, events, 2000);
+  await createMany(prisma.purchase, purchases, 1000);
+  await createMany(prisma.featureUsage, featureUsageRows, 1000);
+  await createMany(prisma.supportInteraction, supportRows, 1000);
+
+  const experiment = await prisma.experiment.create({
     data: {
-      dishId: createdDishes[3].id,
-      chefId: chef2.id,
-      residentId: resident2.id,
-      riderId: rider3.id,
-      societyId: chef2.societyId,
-      quantity: 1,
-      totalPrice: createdDishes[3].price,
-      status: OrderStatus.ACCEPTED
+      key: "onboarding_checklist_2026q2",
+      name: "Guided onboarding checklist",
+      hypothesis: "A guided checklist increases activation and first purchase conversion.",
+      primaryMetric: "subscription_conversion",
+      startedAt: daysAgo(90),
+      endedAt: daysAgo(10)
     }
   });
 
-  await prisma.order.create({
-    data: {
-      dishId: createdDishes[0].id,
-      chefId: chef1.id,
-      residentId: resident1.id,
-      riderId: rider1.id,
-      societyId: chef1.societyId,
-      quantity: 1,
-      totalPrice: createdDishes[0].price,
-      status: OrderStatus.DELIVERED,
-      pickedUpAt: new Date(Date.now() - 1000 * 60 * 40),
-      deliveredAt: new Date(Date.now() - 1000 * 60 * 10)
-    }
+  const assignments = [];
+  for (let productUserId = 1; productUserId <= 1000; productUserId += 1) {
+    const stats = userStats.get(productUserId);
+    const variant = productUserId % 2 === 0 ? "B" : "A";
+    const lift = variant === "B" ? 0.08 : 0;
+    const converted = random() < clamp(0.28 + lift + stats.purchaseCount * 0.08 - stats.inactivityDays * 0.004, 0.05, 0.88);
+    assignments.push({
+      experimentId: experiment.id,
+      productUserId,
+      variant,
+      assignedAt: daysAgo(90 - Math.floor(random() * 30)),
+      converted,
+      retained: !users[productUserId - 1].churnLabel && random() > 0.12,
+      engagementScore: Number(clamp(35 + stats.featureAdoption * 8 - stats.inactivityDays * 0.7 + (variant === "B" ? 5 : 0), 5, 98).toFixed(2))
+    });
+  }
+
+  await createMany(prisma.experimentAssignment, assignments, 1000);
+  await createMany(prisma.churnRiskScore, riskScores, 1000);
+  await prisma.modelMetric.createMany({
+    data: [
+      {
+        modelName: "Logistic Regression",
+        accuracy: 0.884,
+        precision: 0.861,
+        recall: 0.842,
+        f1Score: 0.851,
+        rocAuc: 0.921,
+        confusionMatrix: [[255, 31], [41, 273]],
+        report: { baseline: true, notes: "Regularized regression baseline with scaled numeric features and one-hot categoricals." }
+      },
+      {
+        modelName: "Random Forest",
+        accuracy: 0.927,
+        precision: 0.914,
+        recall: 0.933,
+        f1Score: 0.923,
+        rocAuc: 0.969,
+        confusionMatrix: [[274, 12], [20, 294]],
+        report: { bestModel: true, notes: "Best synthetic-data performer using engineered recency, frequency, tenure, support, purchase, and adoption features." }
+      }
+    ]
   });
 
-  console.log("Seeded Society HomeChef demo data");
+  console.log(`Seeded ${users.length} product users, ${sessions.length} sessions, ${events.length} events, and ${riskScores.length} churn scores.`);
 }
 
 main()

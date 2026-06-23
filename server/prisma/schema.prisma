@@ -8,96 +8,210 @@ datasource db {
 }
 
 enum Role {
-  CHEF
-  RESIDENT
-  RIDER
+  ADMIN
+  ANALYST
+  VIEWER
 }
 
-enum DishStatus {
+enum EventType {
+  LANDING_VIEW
+  SIGNUP
+  LOGIN
+  ONBOARDING_COMPLETE
+  FEATURE_USE
+  CLICK
+  PURCHASE
+  SUBSCRIPTION_STARTED
+  SUBSCRIPTION_CANCELLED
+  SUPPORT_TICKET
+  FAILED_LOGIN
+}
+
+enum SubscriptionStatus {
   ACTIVE
-  SOLD_OUT
+  CANCELLED
+  TRIALING
+  PAST_DUE
 }
 
-enum OrderStatus {
-  PLACED
-  ASSIGNED
-  ACCEPTED
-  PICKED_UP
-  DELIVERED
-  UNASSIGNED
-}
-
-model Society {
-  id        Int      @id @default(autoincrement())
-  name      String   @unique
-  createdAt DateTime @default(now())
-  users     User[]
-  dishes    Dish[]
-  orders    Order[]
+enum RiskBand {
+  LOW
+  MEDIUM
+  HIGH
 }
 
 model User {
-  id             Int      @id @default(autoincrement())
-  name           String
-  email          String   @unique
-  passwordHash   String
-  role           Role
-  societyId      Int
-  society        Society  @relation(fields: [societyId], references: [id], onDelete: Restrict)
-  lat            Float
-  lng            Float
-  isAvailable    Boolean  @default(false)
-  createdAt      DateTime @default(now())
-  chefDishes     Dish[]   @relation("ChefDishes")
-  chefOrders     Order[]  @relation("ChefOrders")
-  residentOrders Order[]  @relation("ResidentOrders")
-  riderOrders    Order[]  @relation("RiderOrders")
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  @@index([societyId, role])
+  @@index([role])
 }
 
-model Dish {
-  id                Int        @id @default(autoincrement())
-  chefId            Int
-  chef              User       @relation("ChefDishes", fields: [chefId], references: [id], onDelete: Cascade)
-  societyId         Int
-  society           Society    @relation(fields: [societyId], references: [id], onDelete: Restrict)
-  name              String
-  price             Int
-  quantity          Int
-  imageUrl          String?
-  isVeg             Boolean?
-  tags              String[]   @default([])
-  estimatedCalories Int
-  healthScore       Int
-  status            DishStatus @default(ACTIVE)
-  createdAt         DateTime   @default(now())
-  orders            Order[]
+model ProductUser {
+  id                 Int                    @id @default(autoincrement())
+  externalId         String                 @unique
+  name               String
+  email              String                 @unique
+  segment            String
+  geography          String
+  device             String
+  acquisitionChannel String
+  plan               String
+  signupAt           DateTime
+  lastSeenAt         DateTime
+  churnedAt          DateTime?
+  churnLabel         Boolean                @default(false)
+  lifetimeValue      Decimal                @default(0) @db.Decimal(12, 2)
+  createdAt          DateTime               @default(now())
+  events             Event[]
+  sessions           Session[]
+  purchases          Purchase[]
+  featureUsage       FeatureUsage[]
+  supportTickets     SupportInteraction[]
+  experimentUsers    ExperimentAssignment[]
+  riskScores         ChurnRiskScore[]
 
-  @@index([societyId, status, createdAt])
-  @@index([chefId, status])
+  @@index([signupAt])
+  @@index([segment, geography, device, acquisitionChannel])
+  @@index([churnLabel, lastSeenAt])
 }
 
-model Order {
-  id          Int         @id @default(autoincrement())
-  dishId      Int
-  dish        Dish        @relation(fields: [dishId], references: [id], onDelete: Restrict)
-  chefId      Int
-  chef        User        @relation("ChefOrders", fields: [chefId], references: [id], onDelete: Restrict)
-  residentId  Int
-  resident    User        @relation("ResidentOrders", fields: [residentId], references: [id], onDelete: Restrict)
-  riderId     Int?
-  rider       User?       @relation("RiderOrders", fields: [riderId], references: [id], onDelete: SetNull)
-  societyId   Int
-  society     Society     @relation(fields: [societyId], references: [id], onDelete: Restrict)
-  quantity    Int         @default(1)
-  totalPrice  Int
-  status      OrderStatus
-  createdAt   DateTime    @default(now())
-  pickedUpAt  DateTime?
-  deliveredAt DateTime?
+model Session {
+  id              Int         @id @default(autoincrement())
+  productUserId   Int
+  productUser     ProductUser @relation(fields: [productUserId], references: [id], onDelete: Cascade)
+  startedAt       DateTime
+  endedAt         DateTime
+  durationSeconds Int
+  device          String
+  geography       String
+  events          Event[]
 
-  @@index([residentId, createdAt])
-  @@index([riderId, status])
-  @@index([societyId, status, createdAt])
+  @@index([startedAt])
+  @@index([productUserId, startedAt])
+}
+
+model Event {
+  id                 Int         @id @default(autoincrement())
+  productUserId      Int
+  productUser        ProductUser @relation(fields: [productUserId], references: [id], onDelete: Cascade)
+  sessionId          Int?
+  session            Session?    @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  eventType          EventType
+  featureName        String?
+  occurredAt         DateTime
+  revenue            Decimal?    @db.Decimal(12, 2)
+  device             String
+  geography          String
+  acquisitionChannel String
+  metadata           Json?
+
+  @@index([occurredAt])
+  @@index([eventType, occurredAt])
+  @@index([productUserId, occurredAt])
+  @@index([featureName])
+}
+
+model Purchase {
+  id            Int                @id @default(autoincrement())
+  productUserId Int
+  productUser   ProductUser        @relation(fields: [productUserId], references: [id], onDelete: Cascade)
+  amount        Decimal            @db.Decimal(12, 2)
+  plan          String
+  status        SubscriptionStatus
+  purchasedAt   DateTime
+  cancelledAt   DateTime?
+
+  @@index([purchasedAt])
+  @@index([status])
+}
+
+model FeatureUsage {
+  id            Int         @id @default(autoincrement())
+  productUserId Int
+  productUser   ProductUser @relation(fields: [productUserId], references: [id], onDelete: Cascade)
+  featureName   String
+  usageCount    Int
+  lastUsedAt    DateTime
+
+  @@unique([productUserId, featureName])
+  @@index([featureName, usageCount])
+}
+
+model SupportInteraction {
+  id            Int         @id @default(autoincrement())
+  productUserId Int
+  productUser   ProductUser @relation(fields: [productUserId], references: [id], onDelete: Cascade)
+  category      String
+  priority      String
+  sentiment     String
+  resolved      Boolean
+  createdAt     DateTime
+
+  @@index([createdAt])
+  @@index([priority, sentiment])
+}
+
+model Experiment {
+  id            Int                    @id @default(autoincrement())
+  key           String                 @unique
+  name          String
+  hypothesis    String
+  primaryMetric String
+  startedAt     DateTime
+  endedAt       DateTime?
+  assignments   ExperimentAssignment[]
+
+  @@index([startedAt])
+}
+
+model ExperimentAssignment {
+  id              Int         @id @default(autoincrement())
+  experimentId    Int
+  experiment      Experiment  @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  productUserId   Int
+  productUser     ProductUser @relation(fields: [productUserId], references: [id], onDelete: Cascade)
+  variant         String
+  assignedAt      DateTime
+  converted       Boolean
+  retained        Boolean
+  engagementScore Float
+
+  @@unique([experimentId, productUserId])
+  @@index([variant, converted])
+}
+
+model ChurnRiskScore {
+  id            Int         @id @default(autoincrement())
+  productUserId Int
+  productUser   ProductUser @relation(fields: [productUserId], references: [id], onDelete: Cascade)
+  score         Float
+  band          RiskBand
+  topFactors    Json
+  modelVersion  String
+  scoredAt      DateTime    @default(now())
+
+  @@index([score])
+  @@index([band])
+  @@index([productUserId, scoredAt])
+}
+
+model ModelMetric {
+  id              Int      @id @default(autoincrement())
+  modelName       String
+  accuracy        Float
+  precision       Float
+  recall          Float
+  f1Score         Float
+  rocAuc          Float
+  confusionMatrix Json
+  report          Json
+  trainedAt       DateTime @default(now())
+
+  @@index([modelName, trainedAt])
 }

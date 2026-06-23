@@ -14,10 +14,7 @@ export async function requireAuth(req, _res, next) {
     const token = authHeader.replace("Bearer ", "");
     const payload = jwt.verify(token, env.jwtSecret);
 
-    const user = await prisma.user.findUnique({
-      where: { id: payload.userId },
-      include: { society: true }
-    });
+    const user = await prisma.user.findUnique({ where: { id: payload.userId } });
 
     if (!user) {
       return next(new AppError(401, "User not found"));

@@ -2,9 +2,11 @@ node_modules/
 client/node_modules/
 server/node_modules/
 client/dist/
-server/uploads/*
-!server/uploads/.gitkeep
 server/.env
 client/.env
+.venv/
+ml/models/*.joblib
+ml/reports/model_metrics.json
 .DS_Store
 npm-debug.log*
+*.log

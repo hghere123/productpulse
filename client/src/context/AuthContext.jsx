@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../lib/api.js";
 
 const AuthContext = createContext(null);
-const TOKEN_KEY = "society-homechef-token";
+const TOKEN_KEY = "productpulse-token";
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(localStorage.getItem(TOKEN_KEY));
@@ -13,16 +13,14 @@ export function AuthProvider({ children }) {
     if (!token) {
       setUser(null);
       setLoading(false);
-      return;
+      return undefined;
     }
 
     let isMounted = true;
 
     apiRequest("/api/auth/me", {}, token)
       .then((data) => {
-        if (isMounted) {
-          setUser(data.user);
-        }
+        if (isMounted) setUser(data.user);
       })
       .catch(() => {
         localStorage.removeItem(TOKEN_KEY);
@@ -32,9 +30,7 @@ export function AuthProvider({ children }) {
         }
       })
       .finally(() => {
-        if (isMounted) {
-          setLoading(false);
-        }
+        if (isMounted) setLoading(false);
       });
 
     return () => {
@@ -58,23 +54,11 @@ export function AuthProvider({ children }) {
         setUser(data.user);
         return data.user;
       },
-      async signup(payload) {
-        const data = await apiRequest("/api/auth/signup", {
-          method: "POST",
-          body: JSON.stringify(payload)
-        });
-
-        localStorage.setItem(TOKEN_KEY, data.token);
-        setToken(data.token);
-        setUser(data.user);
-        return data.user;
-      },
       logout() {
         localStorage.removeItem(TOKEN_KEY);
         setToken(null);
         setUser(null);
-      },
-      setUser
+      }
     }),
     [loading, token, user]
   );

@@ -5,11 +5,26 @@ import { prisma } from "./lib/prisma.js";
 async function start() {
   try {
     await prisma.$connect();
-    app.listen(env.port, () => {
-      console.log(`Society HomeChef server running on http://localhost:${env.port}`);
+    const server = app.listen(env.port, () => {
+      console.log(`ProductPulse API running on http://localhost:${env.port}`);
+    });
+
+    server.on("error", (error) => {
+      if (error.syscall !== "listen") {
+        console.error("Server error", error);
+        process.exit(1);
+      }
+
+      if (error.code === "EADDRINUSE") {
+        console.error(`Port ${env.port} is already in use. Set PORT to a different value.`);
+        process.exit(1);
+      }
+
+      console.error("Server error", error);
+      process.exit(1);
     });
   } catch (error) {
-    console.error("Failed to start server", error);
+    console.error("Failed to start ProductPulse API", error);
     process.exit(1);
   }
 }

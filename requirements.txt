@@ -1,0 +1,12 @@
+fastapi==0.115.12
+joblib==1.4.2
+matplotlib==3.9.4
+notebook==7.3.3
+numpy==2.0.2
+pandas==2.2.3
+psycopg2-binary==2.9.10
+python-dotenv==1.0.1
+scikit-learn==1.6.1
+scipy==1.14.1
+seaborn==0.13.2
+shap==0.46.0
